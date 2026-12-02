@@ -60,9 +60,26 @@ jobs:
         run: |
           echo "Semua APK hasil build:"
           find target -name "*.apk" -exec ls -la {} \;
-          APK="$(find target -name "*.apk" | head -n1)"
+          APK="$(find target -path '*release*' -name "neyhra-chat.apk" | head -n1)"
+          if [ -z "$APK" ]; then APK="$(find target -name "*.apk" | head -n1)"; fi
           echo "Dipakai: $APK"
           BT="$ANDROID_HOME/build-tools/34.0.0"
+
+          echo "=== Isi APK ==="
+          unzip -l "$APK" | grep -E "lib/|AndroidManifest|classes.dex" || true
+          echo "=== Manifest ==="
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | head -80 || true
+          echo "=== Cek simbol native (android_main & ANativeActivity_onCreate) ==="
+          rm -rf /tmp/apkx && mkdir -p /tmp/apkx
+          unzip -o -q "$APK" 'lib/*' -d /tmp/apkx
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SO="$(find /tmp/apkx -name 'libneyhra.so' | head -n1)"
+          if [ -z "$SO" ]; then echo "FATAL: libneyhra.so tidak ada di APK"; exit 1; fi
+          "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
+          SYMS="$("$NDK_BIN/llvm-nm" -D --defined-only "$SO")"
+          echo "$SYMS" | grep -E "android_main|ANativeActivity_onCreate" || true
+          echo "$SYMS" | grep -q "ANativeActivity_onCreate" || { echo "FATAL: ANativeActivity_onCreate tidak diekspor"; exit 1; }
+          echo "$SYMS" | grep -q "android_main" || { echo "FATAL: android_main tidak diekspor"; exit 1; }
           "$BT/zipalign" -f -p 4 "$APK" aligned.apk
           "$BT/apksigner" sign \
             --ks "$HOME/neyhra.keystore" \
