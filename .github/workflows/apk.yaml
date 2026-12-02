@@ -28,7 +28,7 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKM" ]; then SDKM="$(command -v sdkmanager)"; fi
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018"
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "ndk;28.2.13676358"
 
       - name: Pasang cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -47,7 +47,7 @@ jobs:
 
       - name: Build library Rust (libneyhra.so, arm64)
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           echo "ANDROID_JAR=$ANDROID_JAR"
           cargo ndk --platform 26 -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib
@@ -58,7 +58,7 @@ jobs:
           # Skia (dipakai Slint di Android) memakai libc++ NDK baru yang butuh simbol
           # std::__ndk1::__hash_memory. libc++.so bawaan Android 13 belum punya simbol itu,
           # jadi libneyhra.so harus memakai libc++_shared.so dari NDK yang ikut dikemas di APK.
-          NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
           NDK_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CXX="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
           JNI=android/app/src/main/jniLibs/arm64-v8a
@@ -82,7 +82,7 @@ jobs:
 
       - name: Cek simbol native sebelum dibungkus
         run: |
-          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK_BIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
           SO=android/app/src/main/jniLibs/arm64-v8a/libneyhra.so
           test -f "$SO" || { echo "FATAL: libneyhra.so tidak terbentuk"; exit 1; }
           "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
