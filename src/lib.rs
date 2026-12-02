@@ -3,6 +3,8 @@
 // Data obrolan milik akun di server: login akun yang sama seperti di web.
 pub mod api;
 pub mod store;
+#[cfg(target_os = "android")]
+mod libcxx_shim;
 
 use once_cell::sync::OnceCell;
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
