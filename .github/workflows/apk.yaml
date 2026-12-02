@@ -27,71 +27,78 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKM" ]; then SDKM="$(command -v sdkmanager)"; fi
-          echo "sdkmanager: $SDKM"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018"
 
-      - name: Pasang cargo-apk2
-        run: cargo install cargo-apk2 --locked
+      - name: Pasang cargo-ndk
+        run: cargo install cargo-ndk --locked
 
-      - name: Buat keystore penandatangan
+      - name: Build library Rust (libneyhra.so, arm64)
         run: |
-          keytool -genkeypair -v \
-            -keystore "$HOME/neyhra.keystore" \
-            -storepass neyhra123 -keypass neyhra123 \
-            -alias neyhra -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=neyhra, O=neyhra, C=ID"
-          cat >> apk/Cargo.toml <<EOF
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cargo ndk --platform 26 -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib
+          ls -la android/app/src/main/jniLibs/arm64-v8a/
 
-          [package.metadata.android.signing.release]
-          path = "$HOME/neyhra.keystore"
-          keystore_password = "neyhra123"
-          EOF
-          tail -5 apk/Cargo.toml
-
-      - name: Build APK (release, arm64)
-        working-directory: apk
+      - name: Cek simbol native sebelum dibungkus
         run: |
-          export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018
-          cargo apk2 build --release --target aarch64-linux-android --lib
-
-      - name: Rapikan dan tandatangani APK
-        working-directory: apk
-        run: |
-          echo "Semua APK hasil build:"
-          find target -name "*.apk" -exec ls -la {} \;
-          APK="$(find target -path '*release*' -name "neyhra-chat.apk" | head -n1)"
-          if [ -z "$APK" ]; then APK="$(find target -name "*.apk" | head -n1)"; fi
-          echo "Dipakai: $APK"
-          BT="$ANDROID_HOME/build-tools/34.0.0"
-
-          echo "=== Isi APK ==="
-          unzip -l "$APK" | grep -E "lib/|AndroidManifest|classes.dex" || true
-          echo "=== Manifest ==="
-          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | head -80 || true
-          echo "=== Cek simbol native (android_main & ANativeActivity_onCreate) ==="
-          rm -rf /tmp/apkx && mkdir -p /tmp/apkx
-          unzip -o -q "$APK" 'lib/*' -d /tmp/apkx
           NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          SO="$(find /tmp/apkx -name 'libneyhra.so' | head -n1)"
-          if [ -z "$SO" ]; then echo "FATAL: libneyhra.so tidak ada di APK"; exit 1; fi
+          SO=android/app/src/main/jniLibs/arm64-v8a/libneyhra.so
+          test -f "$SO" || { echo "FATAL: libneyhra.so tidak terbentuk"; exit 1; }
           "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
           SYMS="$("$NDK_BIN/llvm-nm" -D --defined-only "$SO")"
           echo "$SYMS" | grep -E "android_main|ANativeActivity_onCreate" || true
           echo "$SYMS" | grep -q "ANativeActivity_onCreate" || { echo "FATAL: ANativeActivity_onCreate tidak diekspor"; exit 1; }
           echo "$SYMS" | grep -q "android_main" || { echo "FATAL: android_main tidak diekspor"; exit 1; }
-          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
-          "$BT/apksigner" sign \
-            --ks "$HOME/neyhra.keystore" \
-            --ks-pass pass:neyhra123 --key-pass pass:neyhra123 \
-            --ks-key-alias neyhra \
-            --out neyhra-chat.apk aligned.apk
-          "$BT/apksigner" verify --verbose neyhra-chat.apk
+
+      - name: Keystore penandatangan
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$HOME/neyhra.keystore"
+            echo "NEYHRA_KS_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "NEYHRA_KEY_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "Memakai keystore tetap dari secrets (update antar-build mulus)."
+          else
+            keytool -genkeypair -keystore "$HOME/neyhra.keystore" \
+              -storepass neyhra123 -keypass neyhra123 \
+              -alias neyhra -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=neyhra, O=neyhra, C=ID"
+            echo "NEYHRA_KS_PASS=neyhra123" >> "$GITHUB_ENV"
+            echo "NEYHRA_KEY_PASS=neyhra123" >> "$GITHUB_ENV"
+            echo "PERINGATAN: keystore sementara. Hapus-instal versi lama dulu sebelum memasang APK ini."
+          fi
+          echo "NEYHRA_KS_PATH=$HOME/neyhra.keystore" >> "$GITHUB_ENV"
+          echo "NEYHRA_KEY_ALIAS=neyhra" >> "$GITHUB_ENV"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK (Gradle)
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Verifikasi APK
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "FATAL: APK tidak terbentuk"; find android -name "*.apk"; exit 1; }
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          echo "=== Isi APK ==="
+          unzip -l "$APK" | grep -E "lib/|AndroidManifest|classes.dex"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libneyhra.so" || { echo "FATAL: libneyhra.so tidak ada di APK"; exit 1; }
+          echo "=== Info paket ==="
+          "$BT/aapt2" dump badging "$APK" | grep -E "package:|sdkVersion|targetSdk|native-code|launchable-activity"
+          "$BT/apksigner" verify --verbose "$APK" | head -8
+          cp "$APK" neyhra-chat.apk
           ls -la neyhra-chat.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: neyhra-chat-apk
-          path: apk/neyhra-chat.apk
+          path: neyhra-chat.apk
           retention-days: 90
