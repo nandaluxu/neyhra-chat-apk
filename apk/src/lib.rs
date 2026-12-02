@@ -100,9 +100,58 @@ fn first_upper(s: &str) -> String {
     s.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
 }
 
+// ---------- diagnostik: log ke logcat + jejak panic ----------
+#[cfg(target_os = "android")]
+mod alog {
+    use std::ffi::CString;
+    use std::os::raw::{c_char, c_int};
+    #[link(name = "log")]
+    extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    pub fn write(prio: i32, msg: &str) {
+        let tag = CString::new("neyhra").unwrap_or_default();
+        let text = CString::new(msg.replace('\0', " ")).unwrap_or_default();
+        unsafe {
+            __android_log_write(prio, tag.as_ptr(), text.as_ptr());
+        }
+    }
+}
+
+pub fn log_info(msg: &str) {
+    #[cfg(target_os = "android")]
+    alog::write(4, msg);
+    #[cfg(not(target_os = "android"))]
+    eprintln!("[neyhra] {}", msg);
+}
+
+pub fn log_error(msg: &str) {
+    #[cfg(target_os = "android")]
+    alog::write(6, msg);
+    #[cfg(not(target_os = "android"))]
+    eprintln!("[neyhra][ERROR] {}", msg);
+}
+
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = format!("PANIC: {}", info);
+        log_error(&msg);
+        store::write_crash(&msg);
+    }));
+}
+
 // ---------- aplikasi ----------
 pub fn app_main() {
-    let a = AppWindow::new().expect("gagal membuat jendela");
+    log_info("app_main: membuat jendela");
+    let a = match AppWindow::new() {
+        Ok(a) => a,
+        Err(e) => {
+            log_error(&format!("AppWindow::new gagal: {}", e));
+            store::write_crash(&format!("AppWindow::new gagal: {}", e));
+            return;
+        }
+    };
+    log_info("app_main: jendela dibuat");
     let _ = APP.set(a.as_weak());
 
     let cfg0 = store::load_config();
@@ -126,6 +175,16 @@ pub fn app_main() {
     } else {
         a.set_screen("login".into());
     }
+
+    // tampilkan jejak crash dari sesi sebelumnya (kalau ada)
+    if let Some(c) = store::take_crash() {
+        let short: String = c.chars().take(260).collect();
+        a.set_login_msg(format!("Crash sebelumnya: {}", short).into());
+        if a.get_logged_in() {
+            toast(&a, &format!("Crash sebelumnya: {}", short));
+        }
+    }
+    log_info("app_main: UI siap, menjalankan event loop");
 
     // ---- login / daftar ----
     {
@@ -497,7 +556,10 @@ pub fn app_main() {
         });
     }
 
-    let _ = a.run();
+    if let Err(e) = a.run() {
+        log_error(&format!("event loop berhenti dengan error: {}", e));
+    }
+    log_info("app_main: event loop selesai");
     drop(poll_timer);
 }
 
@@ -613,7 +675,8 @@ async fn fetch_pixels(url: &str) -> Option<(Vec<u8>, u32, u32)> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
-    slint::android::init(app.clone()).unwrap();
+    install_panic_hook();
+    log_info("android_main: mulai");
     if let Some(p) = app.internal_data_path() {
         store::set_data_dir(p);
     } else if let Some(p) = app.external_data_path() {
@@ -621,5 +684,13 @@ pub fn android_main(app: slint::android::AndroidApp) {
         std::fs::create_dir_all(&p).ok();
         store::set_data_dir(p);
     }
+    log_info("android_main: data dir siap, init Slint");
+    if let Err(e) = slint::android::init(app.clone()) {
+        log_error(&format!("slint::android::init gagal: {}", e));
+        store::write_crash(&format!("slint::android::init gagal: {}", e));
+        return;
+    }
+    log_info("android_main: Slint init ok");
     app_main();
+    log_info("android_main: selesai");
 }

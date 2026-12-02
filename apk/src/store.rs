@@ -140,3 +140,19 @@ impl ChatStore {
         self.save();
     }
 }
+
+// ---------- jejak crash (dibaca lagi saat aplikasi dibuka berikutnya) ----------
+fn crash_path() -> PathBuf {
+    dir().join("crash.txt")
+}
+
+pub fn write_crash(msg: &str) {
+    std::fs::create_dir_all(dir()).ok();
+    std::fs::write(crash_path(), msg).ok();
+}
+
+pub fn take_crash() -> Option<String> {
+    let s = std::fs::read_to_string(crash_path()).ok()?;
+    std::fs::remove_file(crash_path()).ok();
+    if s.trim().is_empty() { None } else { Some(s) }
+}
