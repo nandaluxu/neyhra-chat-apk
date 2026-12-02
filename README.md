@@ -1,23 +1,27 @@
-# neyhra chat — aplikasi Android (APK)
+# neyhra chat — aplikasi Android (Rust + Slint)
 
-Aplikasi Android native (Rust + Slint, bukan WebView) yang terhubung ke **server Node.js neyhra-chat yang sudah jalan di VPS**
-(`https://neyhraplayground.my.id`). Server lama TIDAK diganti dan TIDAK diubah sama sekali — APK memakai endpoint yang sudah ada:
+Klien Android native untuk server neyhra-chat (`https://neyhraplayground.my.id`).
+Logika dan UI 100% Rust (Slint). Server TIDAK diubah.
 
-| Fitur di APK | Endpoint server Node |
-|---|---|
-| Login / daftar | `POST /api/auth/login`, `POST /api/auth/register` |
-| Daftar karakter + avatar | `GET /api/chars` |
-| Chat AI 1-lawan-1 (+ EXP hubungan) | `POST /api/chat` |
-| Chat Global | `POST /api/gc/history`, `/api/gc/send` |
+## Struktur
+- `src/`, `ui/app.slint` — aplikasi Rust (login, daftar karakter, chat AI, chat global).
+- `android/` — pembungkus Gradle standar: `LauncherActivity` (cek library + tampilkan laporan crash
+  di layar) → `MainActivity` (NativeActivity yang memuat `libneyhra.so`).
+- `.github/workflows/apk.yaml` — build otomatis di GitHub Actions.
 
-Akun, karakter, dan data web = sama dengan APK (login akun yang sama).
+## Build
+Push ke GitHub → tab **Actions** → `build-apk` → unduh artifact **neyhra-chat.apk**.
 
-Alamat server dikunci di `apk/src/lib.rs` (`SERVER_URL`). Ganti di situ kalau domain berubah.
+Penting: tanpa secret `KEYSTORE_B64`/`KEYSTORE_PASS`, tiap build memakai keystore baru, jadi
+**hapus-instal versi lama dulu** sebelum memasang APK baru (kalau tidak, "aplikasi tidak terpasang").
+Buat keystore tetap sekali saja:
+`keytool -genkeypair -keystore neyhra.keystore -alias neyhra -keyalg RSA -keysize 2048 -validity 10000`
+lalu simpan `base64 -w0 neyhra.keystore` ke secret `KEYSTORE_B64` dan password-nya ke `KEYSTORE_PASS`
+(password store dan key harus sama).
 
-## Build APK (tanpa Android Studio) — GitHub Actions
+## Kalau app berhenti tiba-tiba
+Buka lagi aplikasinya: layar laporan akan muncul (penyebab crash Java/Rust/native + info HP).
+Tekan **Salin laporan** dan kirim teksnya.
 
-1. Push folder ini ke repo GitHub (private boleh).
-2. Tab **Actions** → workflow `build-apk` (atau *Run workflow*).
-3. Setelah ±10-15 menit, unduh **neyhra-chat.apk** dari *Artifacts*, install di HP (izinkan "sumber tidak dikenal").
-
-Build manual: lihat `.github/workflows/apk.yml` (Rust, JDK 17, Android SDK+NDK, `cargo apk2 build --release --target aarch64-linux-android --lib`).
+## Desktop (pengembangan)
+`cargo run` (data di `./data-apk`).

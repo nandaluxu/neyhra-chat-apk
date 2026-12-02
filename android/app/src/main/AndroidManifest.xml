@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".NeyhraApp"
+        android:label="neyhra chat"
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Pintu masuk: cek library + tampilkan laporan crash kalau ada, lalu buka aplikasi Rust -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:label="neyhra chat">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Aplikasi Rust (Slint) berjalan di NativeActivity ini -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="neyhra chat"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="neyhra" />
+        </activity>
+    </application>
+</manifest>
