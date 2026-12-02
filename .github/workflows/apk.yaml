@@ -34,6 +34,21 @@ jobs:
       - name: Pasang cargo-apk2
         run: cargo install cargo-apk2 --locked
 
+      - name: Buat keystore penandatangan
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$HOME/neyhra.keystore" \
+            -storepass neyhra123 -keypass neyhra123 \
+            -alias neyhra -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=neyhra, O=neyhra, C=ID"
+          cat >> apk/Cargo.toml <<EOF
+
+          [package.metadata.android.signing.release]
+          path = "$HOME/neyhra.keystore"
+          keystore_password = "neyhra123"
+          EOF
+          tail -5 apk/Cargo.toml
+
       - name: Build APK (release, arm64)
         working-directory: apk
         run: |
