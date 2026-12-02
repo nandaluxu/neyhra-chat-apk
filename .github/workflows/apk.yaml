@@ -75,9 +75,16 @@ jobs:
           if "$NDK_BIN/llvm-readelf" -d "$SO" | grep -q "\[libc++\.so\]"; then
             echo "FATAL: masih bergantung ke libc++.so sistem"; exit 1
           fi
-          "$NDK_BIN/llvm-nm" -D --defined-only "$JNI/libc++_shared.so" | grep -q "__hash_memory" \
-            || { echo "FATAL: libc++_shared.so NDK ini tidak punya __hash_memory (naikkan versi NDK)"; exit 1; }
-          echo "OK: __hash_memory tersedia di libc++_shared.so"
+          # __hash_memory disediakan oleh src/libcxx_shim.rs; pastikan tidak lagi "undefined"
+          echo "=== simbol __hash_memory di libneyhra.so ==="
+          "$NDK_BIN/llvm-nm" -D "$SO" | grep "__hash_memory" || echo "(tidak terlihat di tabel dinamis)"
+          if "$NDK_BIN/llvm-nm" -D --undefined-only "$SO" | grep -q "__hash_memory"; then
+            echo "FATAL: __hash_memory masih undefined di libneyhra.so (shim tidak ter-link)"; exit 1
+          fi
+          echo "=== simbol libc++ lain yang undefined & tidak ada di libc++_shared.so (info) ==="
+          "$NDK_BIN/llvm-nm" -D --undefined-only "$SO" | awk '{print $NF}' | grep "__ndk1" | sort -u > /tmp/need.txt || true
+          "$NDK_BIN/llvm-nm" -D --defined-only "$JNI/libc++_shared.so" | awk '{print $NF}' | sort -u > /tmp/have.txt
+          comm -23 /tmp/need.txt /tmp/have.txt || true
           ls -la "$JNI"
 
       - name: Cek simbol native sebelum dibungkus
