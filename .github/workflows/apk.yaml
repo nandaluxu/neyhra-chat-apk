@@ -53,6 +53,33 @@ jobs:
           cargo ndk --platform 26 -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib
           ls -la android/app/src/main/jniLibs/arm64-v8a/
 
+      - name: Bundel libc++_shared.so (perbaikan __hash_memory)
+        run: |
+          # Skia (dipakai Slint di Android) memakai libc++ NDK baru yang butuh simbol
+          # std::__ndk1::__hash_memory. libc++.so bawaan Android 13 belum punya simbol itu,
+          # jadi libneyhra.so harus memakai libc++_shared.so dari NDK yang ikut dikemas di APK.
+          NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          NDK_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CXX="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          JNI=android/app/src/main/jniLibs/arm64-v8a
+          SO="$JNI/libneyhra.so"
+          test -f "$CXX" || { echo "FATAL: libc++_shared.so tidak ada di NDK"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
+          echo "=== NEEDED sebelum ==="
+          "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
+          # kalau library terhubung ke libc++.so sistem, arahkan ke libc++_shared.so milik kita
+          patchelf --replace-needed libc++.so libc++_shared.so "$SO"
+          cp "$CXX" "$JNI/libc++_shared.so"
+          echo "=== NEEDED sesudah ==="
+          "$NDK_BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
+          if "$NDK_BIN/llvm-readelf" -d "$SO" | grep -q "\[libc++\.so\]"; then
+            echo "FATAL: masih bergantung ke libc++.so sistem"; exit 1
+          fi
+          "$NDK_BIN/llvm-nm" -D --defined-only "$JNI/libc++_shared.so" | grep -q "__hash_memory" \
+            || { echo "FATAL: libc++_shared.so NDK ini tidak punya __hash_memory (naikkan versi NDK)"; exit 1; }
+          echo "OK: __hash_memory tersedia di libc++_shared.so"
+          ls -la "$JNI"
+
       - name: Cek simbol native sebelum dibungkus
         run: |
           NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
