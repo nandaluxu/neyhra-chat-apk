@@ -48,6 +48,11 @@ exported = true
 config_changes = "orientation|screenSize|keyboardHidden"
 window_soft_input_mode = "adjustResize"
 
+# pintu masuk launcher: tanpa ini tombol "Buka" tidak aktif
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
+
 [profile.release]
 opt-level = 2
 lto = false
