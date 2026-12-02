@@ -10,8 +10,8 @@ android {
         applicationId = "id.neyhra.chat"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.0.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

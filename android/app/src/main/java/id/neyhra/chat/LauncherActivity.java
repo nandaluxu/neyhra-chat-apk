@@ -49,6 +49,11 @@ public class LauncherActivity extends Activity {
         StringBuilder sb = new StringBuilder();
 
         try {
+            // libc++ NDK harus dimuat dulu: libc++ bawaan sistem tidak punya std::__ndk1::__hash_memory
+            try {
+                System.loadLibrary("c++_shared");
+            } catch (Throwable ignore) {
+            }
             System.loadLibrary("neyhra");
         } catch (Throwable t) {
             libFailed = true;
