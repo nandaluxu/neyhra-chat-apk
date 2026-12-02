@@ -55,10 +55,21 @@ jobs:
           export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018
           cargo apk2 build --release --target aarch64-linux-android --lib
 
-      - name: Cari file APK
+      - name: Rapikan dan tandatangani APK
         working-directory: apk
         run: |
-          find target -name "*.apk" -exec cp {} neyhra-chat.apk \;
+          echo "Semua APK hasil build:"
+          find target -name "*.apk" -exec ls -la {} \;
+          APK="$(find target -name "*.apk" | head -n1)"
+          echo "Dipakai: $APK"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign \
+            --ks "$HOME/neyhra.keystore" \
+            --ks-pass pass:neyhra123 --key-pass pass:neyhra123 \
+            --ks-key-alias neyhra \
+            --out neyhra-chat.apk aligned.apk
+          "$BT/apksigner" verify --verbose neyhra-chat.apk
           ls -la neyhra-chat.apk
 
       - name: Upload APK
