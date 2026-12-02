@@ -449,9 +449,10 @@ pub fn app_main() {
     });
 
     // polling chat global tiap 5 detik saat layarnya terbuka
+    let poll_timer = slint::Timer::default();
     {
         let w = a.as_weak();
-        let pt = slint::Timer::default();
+        let pt = &poll_timer;
         pt.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(5), move || {
             let a = match w.upgrade() {
                 Some(a) => a,
@@ -496,7 +497,8 @@ pub fn app_main() {
         });
     }
 
-    a.run().unwrap();
+    let _ = a.run();
+    drop(poll_timer);
 }
 
 fn enter_state(cfg: &store::Config) {
@@ -561,7 +563,7 @@ fn boot(a: &AppWindow) {
                                 let _ = slint::invoke_from_event_loop(move || {
                                     if let Some(a) = w2.upgrade() {
                                         let _ = a;
-                                        let buf = slint::SharedPixelBuffer::clone_from_slice(&data, ww, hh);
+                                        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&data, ww, hh);
                                         let img = slint::Image::from_rgba8(buf);
                                         let model = chars_model();
                                         if let Some(mut it) = model.row_data(i) {
@@ -591,14 +593,20 @@ async fn fetch_pixels(url: &str) -> Option<(Vec<u8>, u32, u32)> {
     if url.is_empty() {
         return None;
     }
-    let r = reqwest::get(url).await.ok()?;
-    if !r.status().is_success() {
-        return None;
-    }
-    let b = r.bytes().await.ok()?;
-    let img = image::load_from_memory(&b).ok()?;
-    let dynimg = img.to_rgba8();
-    Some((dynimg.as_raw().clone(), dynimg.width(), dynimg.height()))
+    let url = url.to_string();
+    api::run_net(async move {
+        let r = reqwest::get(&url).await.ok()?;
+        if !r.status().is_success() {
+            return None;
+        }
+        let b = r.bytes().await.ok()?;
+        let img = image::load_from_memory(&b).ok()?;
+        let rgba = img.to_rgba8();
+        Some((rgba.as_raw().clone(), rgba.width(), rgba.height()))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 // ---------- titik masuk Android ----------

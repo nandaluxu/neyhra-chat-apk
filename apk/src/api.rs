@@ -1,5 +1,30 @@
 // ===== api.rs: klien HTTP ke server neyhra-chat (Rust) =====
+use once_cell::sync::OnceCell;
 use serde_json::{json, Value};
+use std::future::Future;
+
+// reqwest WAJIB jalan di dalam tokio runtime. Slint (spawn_local) tidak punya tokio,
+// jadi tanpa ini aplikasi panic -> "terhenti" begitu ada request jaringan.
+static RT: OnceCell<tokio::runtime::Runtime> = OnceCell::new();
+
+pub fn rt() -> &'static tokio::runtime::Runtime {
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
+    })
+}
+
+// jalankan future di runtime tokio, hasilnya bisa di-await dari event loop Slint
+pub async fn run_net<F, T>(f: F) -> Result<T, String>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    rt().spawn(f).await.map_err(|_| "Tugas jaringan gagal".to_string())
+}
 
 pub struct Api {
     pub base: String, // https://host[:port] tanpa '/' di akhir
@@ -12,11 +37,14 @@ impl Api {
         Api {
             base: base.trim_end_matches('/').to_string(),
             token: token.to_string(),
-            http: reqwest::Client::builder()
-                .user_agent("neyhra-apk/1.0")
-                .timeout(std::time::Duration::from_secs(100))
-                .build()
-                .expect("http client"),
+            http: {
+                let _g = rt().enter();
+                reqwest::Client::builder()
+                    .user_agent("neyhra-apk/1.0")
+                    .timeout(std::time::Duration::from_secs(100))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new())
+            },
         }
     }
 
@@ -33,42 +61,55 @@ impl Api {
     }
 
     pub async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
-        let mut req = self.http.post(self.url(path)).header("Content-Type", "application/json");
-        if let Some(a) = self.auth() {
-            req = req.header("Authorization", a);
-        }
-        let r = req
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| if e.is_timeout() { "Server terlalu lama menjawab".to_string() } else { "Gagal terhubung ke server".to_string() })?;
-        let status = r.status().as_u16();
-        let j: Value = r.json().await.map_err(|_| "Respons server tidak valid".to_string())?;
-        if status >= 400 {
-            return Err(j
-                .get("error")
-                .and_then(|e| e.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("Kesalahan server (HTTP {})", status)));
-        }
-        Ok(j)
+        let url = self.url(path);
+        let http = self.http.clone();
+        let auth = self.auth();
+        run_net(async move {
+            let mut req = http.post(url).header("Content-Type", "application/json");
+            if let Some(a) = auth {
+                req = req.header("Authorization", a);
+            }
+            let r = req.json(&body).send().await.map_err(|e| {
+                if e.is_timeout() {
+                    "Server terlalu lama menjawab".to_string()
+                } else {
+                    "Gagal terhubung ke server".to_string()
+                }
+            })?;
+            let status = r.status().as_u16();
+            let j: Value = r.json().await.map_err(|_| "Respons server tidak valid".to_string())?;
+            if status >= 400 {
+                return Err(j
+                    .get("error")
+                    .and_then(|e| e.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("Kesalahan server (HTTP {})", status)));
+            }
+            Ok(j)
+        })
+        .await
+        .and_then(|r| r)
     }
 
     pub async fn get(&self, path: &str) -> Result<Value, String> {
-        let mut req = self.http.get(self.url(path));
-        if let Some(a) = self.auth() {
-            req = req.header("Authorization", a);
-        }
-        let r = req
-            .send()
-            .await
-            .map_err(|_| "Gagal terhubung ke server".to_string())?;
-        let status = r.status().as_u16();
-        let j: Value = r.json().await.map_err(|_| "Respons server tidak valid".to_string())?;
-        if status >= 400 {
-            return Err(format!("Kesalahan server (HTTP {})", status));
-        }
-        Ok(j)
+        let url = self.url(path);
+        let http = self.http.clone();
+        let auth = self.auth();
+        run_net(async move {
+            let mut req = http.get(url);
+            if let Some(a) = auth {
+                req = req.header("Authorization", a);
+            }
+            let r = req.send().await.map_err(|_| "Gagal terhubung ke server".to_string())?;
+            let status = r.status().as_u16();
+            let j: Value = r.json().await.map_err(|_| "Respons server tidak valid".to_string())?;
+            if status >= 400 {
+                return Err(format!("Kesalahan server (HTTP {})", status));
+            }
+            Ok(j)
+        })
+        .await
+        .and_then(|r| r)
     }
 
     // ---------- akun ----------
